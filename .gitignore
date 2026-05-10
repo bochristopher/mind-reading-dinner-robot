@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Virtual environments
+venv/
+venv-*/
+.venv/
+env/
+
+# Secrets (never commit)
+.env
+.env.local
+*.key
+*.pem
+
+# Calibration artifacts (machine-specific, regenerate per setup)
+calibration/T_base_cam.npy
+calibration/*.npy
+
+# rfx / LeRobot runtime artifacts
+runs/
+datasets/
+.rfx/
+*.safetensors
+checkpoints/
+
+# Logs
+logs/
+*.log
+nohup.out
+
+# OS / editor cruft
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Generated images / large binaries
+*.png
+!tests/sample.jpg

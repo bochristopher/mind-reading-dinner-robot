@@ -1,0 +1,4 @@
+modal>=0.66
+# cbor2 6.x ships Rust extensions and lacks a wheel for some macOS x86_64
+# Pythons; pin to the pure-Python 5.x line to keep `pip install` source-free.
+cbor2<6

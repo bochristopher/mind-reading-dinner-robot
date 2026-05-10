@@ -1,0 +1,23 @@
+requests
+opencv-python
+Pillow
+numpy
+
+# Robot kinematics (FK/IK against the reBot URDF).
+pin
+
+# Hardware-related deps that are NOT on PyPI -- install manually:
+#
+# pyorbbecsdk (Orbbec Gemini 2 driver):
+#   git clone https://github.com/orbbec/pyorbbecsdk.git && cd pyorbbecsdk
+#   pip install -r requirements.txt && mkdir build && cd build
+#   cmake -Dpybind11_DIR=$(pybind11-config --cmakedir) .. && make -j4
+#   make install   # places pyorbbecsdk.so into your venv site-packages
+#   See https://github.com/orbbec/pyorbbecsdk for platform-specific notes.
+#
+# Motorbridge (reBot / Damiao CAN motor SDK):
+#   Install per https://motorbridge.seeedstudio.com
+#
+# reBotArm_control_py (Pinocchio wrapper + reBot URDF):
+#   git clone https://github.com/vectorBH6/reBotArm_control_py.git
+#   export REBOT_URDF=<repo>/urdf/reBot-DevArm_fixend_description/urdf/reBot-DevArm_fixend.urdf
