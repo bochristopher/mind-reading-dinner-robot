@@ -1,23 +1,42 @@
-requests
+# Mind-reading dinner robot — Python deps.
+#
+# Target platform: Apple Silicon Mac, or Linux x86_64/ARM64. CPython 3.13.
+# Intel macOS is NOT supported by upstream PyTorch / rfx-sdk anymore — use a
+# different machine for end-to-end runs (see README "Platform" section).
+
+# Reflex SDK (transitively brings torch). We use rfx for the robot interface,
+# the policy/agent surface, and `rfx deploy`. Demos are recorded in our own
+# reBot-native format under `teleop/recorder.py` — NOT LeRobot.
+rfx-sdk>=0.2.0
+
+# Core image / array stack.
 opencv-python
 Pillow
 numpy
+pyyaml
+requests
 
 # Robot kinematics (FK/IK against the reBot URDF).
 pin
 
-# Hardware-related deps that are NOT on PyPI -- install manually:
+# LLM client used by rfx.Agent. Pick whichever your model uses.
+anthropic           # Claude (default in app.py)
+openai              # GPT alternative
+
+# ---------------------------------------------------------------------------
+# Hardware-related deps that are NOT on PyPI — install manually if you plan
+# to drive the real arm or camera. None of these are needed for mock-mode.
+# ---------------------------------------------------------------------------
 #
 # pyorbbecsdk (Orbbec Gemini 2 driver):
 #   git clone https://github.com/orbbec/pyorbbecsdk.git && cd pyorbbecsdk
 #   pip install -r requirements.txt && mkdir build && cd build
 #   cmake -Dpybind11_DIR=$(pybind11-config --cmakedir) .. && make -j4
-#   make install   # places pyorbbecsdk.so into your venv site-packages
-#   See https://github.com/orbbec/pyorbbecsdk for platform-specific notes.
+#   make install
 #
-# Motorbridge (reBot / Damiao CAN motor SDK):
+# motorbridge (reBot / Damiao CAN motor SDK):
 #   Install per https://motorbridge.seeedstudio.com
 #
-# reBotArm_control_py (Pinocchio wrapper + reBot URDF):
+# reBotArm_control_py (URDF + reference Pinocchio wrapper):
 #   git clone https://github.com/vectorBH6/reBotArm_control_py.git
 #   export REBOT_URDF=<repo>/urdf/reBot-DevArm_fixend_description/urdf/reBot-DevArm_fixend.urdf

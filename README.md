@@ -1,93 +1,207 @@
 # Mind-Reading Dinner Robot
 
-Type a natural-language hint ("the spicy one"), robotic arm picks the right object
-from the table. Zero-shot semantic grounding via Molmo 7B-D, no fine-tuning.
+Type a natural-language hint ("the spicy one"), and the **Seeed reBot-DevArm
+B601-DM** picks the right object off the dinner table. Built on
+[Reflex (`rfx`)](https://docs.tryreflex.ai) as the runtime, with a custom
+hardware adapter for the reBot's Damiao CAN motors and Orbbec Gemini 2 RGB-D
+camera.
+
+## Two paths to the same demo
+
+This repo carries two end-to-end implementations of the same product, sharing
+the same hardware/skills/config layer:
+
+1. **Agent path (ships today, no training data needed).** An LLM agent
+   (`rfx.Agent` + Claude/GPT) routes the user's hint to small Python skills
+   like `look_at_table`, `find_object(hint)`, `pick_at_last_target`. Grounding
+   is done by an off-the-shelf VLM (Molmo, optional). This is what `app.py`
+   runs.
+2. **Learned-policy path (week-2, after you collect demos).** Teleoperate the
+   reBot to record demos, train a VLA on the dataset, deploy via `rfx.deploy`.
+   The training dataset is a **reBot-native format** (JSON Lines + `.npy`
+   frames — no LeRobot, no third-party dataset framework), see
+   `teleop/recorder.py`. The deployment surface is `policies/vla_policy.py`.
+
+The `hardware/`, `configs/`, `lib/` layers are the same in both paths.
 
 ## Architecture
 
 ```
-typed hint -> Molmo 7B-D (self-hosted on Modal) -> 2D keypoint -> depth lookup (D435i)
-  -> 3D camera coords -> hand-eye transform -> 3D robot base coords
-  -> scripted pick (pre-grasp -> grasp -> lift -> present)
+                       configs/rebot_b601_dm.yaml
+                       (rfx RobotConfig: 7 DOF, joint limits, cameras)
+                                  |
+                                  v
+hardware/__init__.py  -->  rfx.register_driver("rebot_b601_dm", RebotBackend)
+                                  |
+                                  v
+hardware/rebot_driver.py
+   +- MotorbridgeBackend  (real CAN, Damiao motors)         <- requires hw
+   +- MockBackend         (in-memory simulator)             <- ships with tests
+                                  |
+                                  v
+                        rfx.RealRobot(config)
+                                  |
+              +---------------+---+----+---------------+
+              |               |        |               |
+              v               v        v               v
+       skills/dinner_skills   teleop/record_demos      policies/vla_policy
+       (@rfx.skill atoms)    (mock-runnable today,    (placeholder until
+              |               real once leader plugs)  trained checkpoint
+              v                                        exists)
+       rfx.Agent(model="claude-...", skills=...)
+              |
+              v
+       agent.execute("the spicy one")
 ```
+
+## Platform
+
+`rfx-sdk` requires CPython 3.13. PyTorch ships wheels for **Apple Silicon
+macOS, Linux x86_64, and Linux ARM64** — but **not Intel macOS**. If you're on
+an Intel Mac the repo will clone fine but the runtime layer won't install;
+develop on an Apple-Silicon Mac, a Linux box, or the NVIDIA Jetson.
 
 ## Setup
 
 ```bash
-pip install -r requirements.txt
-cp .env.example .env   # paste your HF_TOKEN, fill MOLMO_* after deploying
+git clone https://github.com/bochristopher/mind-reading-dinner-robot.git
+cd mind-reading-dinner-robot
+
+# Python 3.13 via uv (or use any 3.13 you already have).
+uv venv --python 3.13 venv
+source venv/bin/activate
+uv pip install -r requirements.txt
+
+# Optional: env vars for the agent + grounding.
+cp .env.example .env
+# Fill in: ANTHROPIC_API_KEY, MOLMO_ENDPOINT_URL/MOLMO_API_KEY (optional).
 ```
 
-Molmo isn't on HuggingFace's serverless Inference API, so we self-host it on
-Modal via vLLM. One-time deploy (~5 min, scales to zero when idle):
+Hardware-only deps (skip these for mock runs):
 
 ```bash
-pip install -r infra/modal/requirements.txt
-modal token new
-modal secret create molmo-secrets HF_TOKEN="$HF_TOKEN" MOLMO_API_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
-modal deploy infra/modal/molmo_vllm.py
-```
+# pyorbbecsdk — Orbbec Gemini 2 driver (build from source per Orbbec's docs)
+git clone https://github.com/orbbec/pyorbbecsdk.git && cd pyorbbecsdk
+pip install -r requirements.txt && mkdir build && cd build
+cmake -Dpybind11_DIR=$(pybind11-config --cmakedir) .. && make -j4 && make install
 
-Copy the printed URL + API key into `.env` (`MOLMO_ENDPOINT_URL`,
-`MOLMO_API_KEY`). See [`infra/modal/README.md`](infra/modal/README.md) for
-details, costs, and tuning.
+# Motorbridge — Seeed's Damiao CAN motor SDK (per https://motorbridge.seeedstudio.com)
+
+# reBot URDF (for Pinocchio FK/IK on the agent path)
+git clone https://github.com/vectorBH6/reBotArm_control_py.git ~/code/reBotArm_control_py
+export REBOT_URDF=~/code/reBotArm_control_py/urdf/reBot-DevArm_fixend_description/urdf/reBot-DevArm_fixend.urdf
+```
 
 ## Smoke tests
 
-Hardware-free (run any time):
+Hardware-free, run any time:
 
 ```bash
-# Geometry math — pixel/depth -> camera -> base, pick-zone safety
+# Driver round-trip in mock mode (registers, observes, acts, clips limits)
+python tests/test_rebot_driver.py
+
+# Pixel/depth -> camera -> base, pick-zone safety
 python tests/test_geometry.py
 
-# Molmo grounding — needs MOLMO_ENDPOINT_URL + MOLMO_API_KEY in .env
-python tests/test_molmo.py tests/sample.jpg "the red one"
-
-# Pinocchio FK/IK on the reBot URDF — needs the URDF, no arm
-git clone https://github.com/vectorBH6/reBotArm_control_py.git ~/code/reBotArm_control_py
-export REBOT_URDF=~/code/reBotArm_control_py/urdf/reBot_B601_DM.urdf
+# Pinocchio FK/IK on the reBot URDF (needs $REBOT_URDF)
 python tests/test_pinocchio.py
 ```
 
-Hardware required:
+Hardware-required:
 
 ```bash
-# Orbbec Gemini 2 — live RGB+depth, click to print depth + 3D point in cam frame
+# Orbbec live RGB+depth, click to print depth + 3D point in camera frame
 python tests/test_camera.py
 
-# Arm — home -> small square -> home (Motorbridge, Damiao CAN)
+# Arm: home -> small square -> home (Motorbridge)
 python tests/test_arm.py
 ```
 
-## Calibration (fixed camera, eye-to-hand)
+## Run the demo (agent path)
 
 ```bash
-# Print a ChArUco board, attach to gripper, run:
+# Mock mode - no arm/camera needed
+python app.py --mock "the spicy one"
+python app.py --mock --interactive
+
+# Real hardware
+python app.py "the spicy one"
+```
+
+What happens under the hood:
+
+1. `app.py` loads `configs/rebot_b601_dm.yaml`, builds `rfx.RealRobot(...)` —
+   resolves to `RebotBackend` via the rfx driver registry.
+2. `skills.build_skills(robot)` returns `@rfx.skill` atoms bound to that robot.
+3. `rfx.Agent(model="claude-sonnet-4", skills=...)` wires the LLM to the skills.
+4. `agent.execute("the spicy one")` makes the LLM call `look_at_table()` ->
+   `find_object("the spicy one")` -> `pick_at_last_target()`.
+
+## Run the demo (learned-policy path)
+
+```bash
+# Step 1: collect demos via teleop (mock first to validate the loop)
+python -m teleop.record_demos --mock --episodes 3 --duration 5
+# Real teleop: hook your leader-arm reader into teleop/record_demos.py
+python -m teleop.record_demos --episodes 50 --duration 20
+
+# Step 2: train your VLA on datasets/dinner-demos/ (your training stack of
+#         choice; the format is JSON Lines + .npy frames per episode).
+
+# Step 3: deploy
+rfx deploy runs/dinner-vla-v1 --robot rebot_b601_dm
+# or from Python:
+python -m policies.vla_policy runs/dinner-vla-v1
+```
+
+## Calibration
+
+The eye-to-hand transform between the camera and the arm base is computed once
+per physical setup:
+
+```bash
+# Print a ChArUco board, attach to the gripper, run:
 python calibration/calibrate_handeye.py
-# Produces calibration/T_base_cam.npy
+# -> calibration/T_base_cam.npy (gitignored, machine-specific)
 ```
 
-## Demo
-
-```bash
-python demo.py
-```
-
-Objects on table (swap these for your set):
-- Hot sauce bottle
-- Jam jar
-- Salt shaker
-- Banana
-
-Type a hint like "the one I'd put on toast" and watch it pick the jam.
+`lib/geometry.py` reads that file at load time. If it's missing, skills that
+need the base-frame transform fall back to camera-frame coordinates and refuse
+to drive the arm.
 
 ## Hardware
 
-- Seeed reBot B601-DM (6-DOF + Damiao CAN gripper) — driver: [Motorbridge](https://motorbridge.seeedstudio.com); kinematics: [vectorBH6/reBotArm_control_py](https://github.com/vectorBH6/reBotArm_control_py) (Pinocchio)
-- Orbbec Gemini 2 (fixed mount, eye-to-hand, looking down at workspace) — driver: [pyorbbecsdk](https://github.com/orbbec/pyorbbecsdk)
-- NVIDIA Jetson Orin (host)
-- Cloud GPU for Molmo inference (self-hosted on Modal via vLLM)
+| Component                | Driver                 | Role                              |
+| ------------------------ | ---------------------- | --------------------------------- |
+| Seeed reBot B601-DM      | Motorbridge over CAN   | 6-DOF + gripper follower arm      |
+| Star Arm 102-LD (or any) | Up to you              | Optional teleop leader            |
+| Orbbec Gemini 2          | pyorbbecsdk            | Eye-to-hand RGB-D camera          |
+| NVIDIA Jetson Orin (or Apple Silicon Mac) | rfx + torch | Host running the policy / agent  |
 
 Reference pipeline this project leans on:
 [Seeed visual grasping demo (YOLO + depth)](https://wiki.seeedstudio.com/rebot_arm_b601_dm_grasping_demo/)
-— same pipeline, with `yolo.detect()` replaced by `lib.grounding.ground()`.
+— same shape, with the YOLO detector replaced by Molmo + an `@rfx.skill` agent
+loop, then later by a learned VLA.
+
+## Repo layout
+
+```
+configs/                rfx RobotConfig YAMLs (rebot_b601_dm.yaml)
+hardware/               rfx driver: rebot_driver.py + orbbec_camera.py
+lib/                    geometry, grounding, config loader
+skills/                 @rfx.skill atoms for the agent path
+teleop/                 native demo recorder + record loop
+policies/               VLA wrapper for rfx.deploy
+tests/                  hw-free + hw-required smoke tests
+infra/modal/            LEGACY: self-hosted Molmo on vLLM (optional grounding)
+```
+
+## Status
+
+- [x] reBot driver + Orbbec adapter, mock + real, registered with rfx
+- [x] Skill atoms and `app.py` agent entrypoint
+- [x] reBot-native demo recorder (`teleop/recorder.py`)
+- [ ] Real-hardware bring-up on Apple Silicon Mac / Jetson
+- [ ] Eye-to-hand calibration script
+- [ ] Leader-arm reader for `record_demos`
+- [ ] VLA training stack pick + first checkpoint

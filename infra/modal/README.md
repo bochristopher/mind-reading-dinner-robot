@@ -1,4 +1,10 @@
-# Self-hosted Molmo 7B-D on Modal (vLLM)
+# LEGACY: Self-hosted Molmo 7B-D on Modal (vLLM)
+
+> **Status: optional / legacy.** The project no longer depends on Molmo as
+> the centerpiece. The agent path in `app.py` uses Molmo only as one possible
+> grounding skill, and the learned-policy path doesn't need it at all. Keep
+> this around if you want a hosted VLM endpoint for `find_object(hint)`;
+> ignore it otherwise.
 
 HuggingFace's serverless Inference API does not deploy Molmo, so we host it
 ourselves. The Modal app `molmo_vllm.py` runs `vllm serve` on a single L40S

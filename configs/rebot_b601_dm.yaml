@@ -8,7 +8,16 @@
 #  policy/skill code never has to know about the upstream typo).
 
 name: "rebot_b601_dm"
-urdf_path: "/Users/boredfearn/code/reBotArm_control_py/urdf/reBot-DevArm_fixend_description/urdf/reBot-DevArm_fixend.urdf"
+# urdf_path is resolved at load time. By default we expect the upstream
+# reBotArm_control_py repo to be cloned and pointed at via $REBOT_URDF, e.g.:
+#
+#   git clone https://github.com/vectorBH6/reBotArm_control_py.git ~/code/reBotArm_control_py
+#   export REBOT_URDF=~/code/reBotArm_control_py/urdf/reBot-DevArm_fixend_description/urdf/reBot-DevArm_fixend.urdf
+#
+# `lib/config.py::load_rebot_config()` substitutes $REBOT_URDF into this field
+# (or leaves it null if unset, which is fine for mock-mode runs that don't
+# need kinematics).
+urdf_path: "${REBOT_URDF}"
 
 # 7 actuated DOF (6 arm + gripper). state = positions(7) ++ velocities(7).
 state_dim: 14
