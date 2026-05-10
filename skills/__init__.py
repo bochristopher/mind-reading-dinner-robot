@@ -1,15 +1,8 @@
-"""Composable skills exposed to the LLM agent via `@rfx.skill`.
+"""Native skills package.
 
-`build_skills(robot)` binds an rfx-shaped robot (real or mock) and returns a
-list of skills ready to register with `rfx.Agent`. Every skill operates on a
-single shared robot handle so the agent can chain them naturally:
-
-    >>> robot = rfx.RealRobot(load_rebot_config())
-    >>> agent = rfx.Agent(skills=build_skills(robot), model="claude-sonnet-4")
-    >>> agent.execute("pick the spicy one and put it in front of me")
-
-Most skills are hardware-free in mock mode — Molmo grounding is the one
-exception, and it gracefully no-ops if `MOLMO_ENDPOINT_URL` is unset.
+Each skill is a plain Python function with a Google-style docstring; it gets
+auto-converted into an Anthropic tool spec by `lib.agent.skills_to_tools()`.
+No rfx imports — runs on Python 3.12 + numpy.
 """
 
 from .dinner_skills import build_skills

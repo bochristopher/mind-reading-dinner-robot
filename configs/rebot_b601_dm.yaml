@@ -1,25 +1,27 @@
-# Reflex (rfx) RobotConfig for the Seeed reBot B601-DM (DevArm).
+# reBot B601-DM (DevArm) hardware config — Intel-Mac branch (no rfx).
 #
-# 6 revolute arm joints (Damiao DM-J4310 / DM-J4340) + 1 gripper motor,
-# all on a single CAN bus driven by Seeed's Motorbridge SDK.
-# Joint limits are read directly from the upstream URDF
-#   reBotArm_control_py/urdf/reBot-DevArm_fixend_description/urdf/reBot-DevArm_fixend.urdf
-# (note the URDF uses joint name "join3" — we expose it as "elbow" here so the
-#  policy/skill code never has to know about the upstream typo).
+# 6 revolute arm joints (Damiao DM-J4310 / DM-J4340) + 1 gripper motor on a
+# single CAN bus driven by Seeed's Motorbridge SDK. CAN IDs and motor models
+# are mirrored from the upstream reBotArm_control_py reference at
+#   github.com/vectorBH6/reBotArm_control_py/config/{arm,gripper}.yaml
+# Joint limits come from the URDF in the same repo.
+#
+# Joint name notes:
+#  - The upstream URDF uses "join3" (typo) for the elbow; we keep our own
+#    "elbow" name so skills/agents never have to know.
+#  - "forearm_roll", "wrist_pitch", "wrist_roll" are common-sense names for
+#    joints 4/5/6 — they don't appear in the URDF in those names.
 
 name: "rebot_b601_dm"
-# urdf_path is resolved at load time. By default we expect the upstream
-# reBotArm_control_py repo to be cloned and pointed at via $REBOT_URDF, e.g.:
-#
+
+# Resolved at load time via $REBOT_URDF — e.g.:
 #   git clone https://github.com/vectorBH6/reBotArm_control_py.git ~/code/reBotArm_control_py
 #   export REBOT_URDF=~/code/reBotArm_control_py/urdf/reBot-DevArm_fixend_description/urdf/reBot-DevArm_fixend.urdf
 #
-# `lib/config.py::load_rebot_config()` substitutes $REBOT_URDF into this field
-# (or leaves it null if unset, which is fine for mock-mode runs that don't
-# need kinematics).
+# If $REBOT_URDF is unset, urdf_path becomes null and FK/IK are disabled
+# (mock-mode runs and motor-only bring-up don't need kinematics).
 urdf_path: "${REBOT_URDF}"
 
-# 7 actuated DOF (6 arm + gripper). state = positions(7) ++ velocities(7).
 state_dim: 14
 action_dim: 7
 max_state_dim: 64
@@ -28,16 +30,84 @@ max_action_dim: 64
 control_freq_hz: 50
 
 joints:
-  - { name: "shoulder_pan",   index: 0, position_min: -2.80, position_max:  2.80, velocity_max: 50.0, effort_max: 27.0 }
-  - { name: "shoulder_lift",  index: 1, position_min: -3.14, position_max:  0.00, velocity_max: 50.0, effort_max: 27.0 }
-  - { name: "elbow",          index: 2, position_min: -3.14, position_max:  0.00, velocity_max: 50.0, effort_max: 27.0 }
-  - { name: "forearm_roll",   index: 3, position_min: -1.87, position_max:  1.57, velocity_max: 200.0, effort_max: 7.0 }
-  - { name: "wrist_pitch",    index: 4, position_min: -1.57, position_max:  1.57, velocity_max: 200.0, effort_max: 7.0 }
-  - { name: "wrist_roll",     index: 5, position_min: -3.14, position_max:  3.14, velocity_max: 200.0, effort_max: 7.0 }
-  - { name: "gripper",        index: 6, position_min:  0.00, position_max:  1.00, velocity_max:   1.0, effort_max: 5.0 }
+  - name: "shoulder_pan"
+    index: 0
+    motor_id: 0x01
+    feedback_id: 0x11
+    model: "4340P"
+    vendor: "damiao"
+    position_min: -2.80
+    position_max:  2.80
+    velocity_max: 50.0
+    effort_max: 27.0
+
+  - name: "shoulder_lift"
+    index: 1
+    motor_id: 0x02
+    feedback_id: 0x12
+    model: "4340P"
+    vendor: "damiao"
+    position_min: -3.14
+    position_max:  0.00
+    velocity_max: 50.0
+    effort_max: 27.0
+
+  - name: "elbow"
+    index: 2
+    motor_id: 0x03
+    feedback_id: 0x13
+    model: "4340P"
+    vendor: "damiao"
+    position_min: -3.14
+    position_max:  0.00
+    velocity_max: 50.0
+    effort_max: 27.0
+
+  - name: "forearm_roll"
+    index: 3
+    motor_id: 0x04
+    feedback_id: 0x14
+    model: "4310"
+    vendor: "damiao"
+    position_min: -1.87
+    position_max:  1.57
+    velocity_max: 200.0
+    effort_max: 7.0
+
+  - name: "wrist_pitch"
+    index: 4
+    motor_id: 0x05
+    feedback_id: 0x15
+    model: "4310"
+    vendor: "damiao"
+    position_min: -1.57
+    position_max:  1.57
+    velocity_max: 200.0
+    effort_max: 7.0
+
+  - name: "wrist_roll"
+    index: 5
+    motor_id: 0x06
+    feedback_id: 0x16
+    model: "4310"
+    vendor: "damiao"
+    position_min: -3.14
+    position_max:  3.14
+    velocity_max: 200.0
+    effort_max: 7.0
+
+  - name: "gripper"
+    index: 6
+    motor_id: 0x07
+    feedback_id: 0x17
+    model: "4310"
+    vendor: "damiao"
+    position_min:  0.00
+    position_max:  1.00
+    velocity_max:   1.0
+    effort_max: 5.0
 
 cameras:
-  # Eye-to-hand Orbbec Gemini 2 fixed above the workspace.
   - name: "gemini2"
     width: 640
     height: 480
@@ -45,22 +115,22 @@ cameras:
     device_id: "auto"
 
 hardware:
-  # Motorbridge / Damiao CAN bus.
-  port: "auto"             # "auto" runs Motorbridge's own discovery
-  baudrate: 1000000
-  motor_ids: [1, 2, 3, 4, 5, 6, 7]   # 1..6 = arm, 7 = gripper
+  # Motorbridge serial-bridge transport.
+  #
+  # The Seeed Motorbridge USB dongle appears as /dev/cu.usbmodemXXXX on
+  # macOS. Run `python scripts/setup_check.py` to find the right path on
+  # your machine, then update this field if needed.
+  channel: "/dev/cu.usbmodem5B140332831"
+  baudrate: 921600
 
-  # Pose the arm returns to on reset() / go_home(). Chosen to clear the
-  # tabletop and leave the gripper tip ~25cm above the pick zone.
   home_positions: [0.0, -1.57, -1.57, 0.0, 0.0, 0.0, 0.5]
 
   # Mock backend lets every test/demo run without the arm or camera plugged in.
-  # `app.py` and `tests/` flip this to true by default; real deploys flip false.
+  # Set false (or pass `--mock=False`) once setup_check.py is fully green.
   mock: true
 
-  # Static eye-to-hand transform path (4x4 numpy .npy from cv2.calibrateHandEye).
+  # 4x4 numpy file produced by `python calibration/calibrate_handeye.py`.
   t_base_cam_path: "calibration/T_base_cam.npy"
 
-  # Pick-zone in base frame (metres). Skills refuse to drive outside this box.
   pick_zone_min: [0.15, -0.15, 0.00]
   pick_zone_max: [0.45,  0.15, 0.15]

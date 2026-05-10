@@ -2,7 +2,7 @@
 
 Two roles:
 
-  * leader   - any arm whose joints the human moves (Star Arm 102 etc).
+  * leader   - any arm whose joints the human moves (SO-101 or any other).
   * follower - the reBot B601-DM, which mirrors leader joint positions.
 
 At each control tick we:
@@ -15,6 +15,8 @@ At each control tick we:
 
 Pass `--mock` and the same loop runs against MockBackend so you can test the
 recorder end-to-end before any hardware is plugged in.
+
+Native (no rfx / torch) — works on Python 3.12 + Intel Mac.
 """
 
 from __future__ import annotations
@@ -25,10 +27,8 @@ import time
 from pathlib import Path
 
 import numpy as np
-import torch
 
-import hardware  # registers the rebot driver
-import rfx
+from hardware import RebotRobot
 from lib.config import load_rebot_config
 from teleop.recorder import EpisodeRecorder
 
@@ -46,19 +46,17 @@ def main(argv: list[str] | None = None) -> int:
 
     follower_cfg = load_rebot_config()
     follower_cfg.hardware["mock"] = args.mock
-    follower = rfx.RealRobot(follower_cfg, robot_type="rebot_b601_dm")
+    follower = RebotRobot(follower_cfg)
 
-    # Leader is optional; in mock mode we drive a small sinusoid so the
-    # recorded dataset isn't all-zeros.
     leader = None
     if not args.mock and args.leader_port:
         # Plug your leader-arm reader here. The contract is:
-        #   leader.read_positions() -> torch.Tensor of length action_dim
+        #   leader.read_positions() -> np.ndarray of length action_dim
         # See hardware/rebot_driver.py for the same shape on the follower.
         raise NotImplementedError(
-            "Plug your leader-arm reader here. The reBot-DevArm leader "
-            "interface lives in hardware/rebot_driver.py — duplicate it "
-            "for whatever leader you're using."
+            "Plug your leader-arm reader here. SO-101 uses Feetech servos over "
+            "serial; you'll need an SDK like feetech-servo-sdk or scservo_sdk. "
+            "Mirror the structure of hardware/rebot_driver.py for read_state."
         )
 
     recorder = EpisodeRecorder(
@@ -79,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
 
     follower.reset()
     dt = 1.0 / args.fps
-    home = follower_cfg.hardware.get("home_positions") or [0.0] * follower_cfg.action_dim
+    home = list(follower_cfg.hardware.get("home_positions") or [0.0] * follower_cfg.action_dim)
 
     try:
         for ep in range(args.episodes):
@@ -92,17 +90,17 @@ def main(argv: list[str] | None = None) -> int:
                     target = leader.read_positions()
                 else:
                     t = time.monotonic()
-                    target = torch.tensor(home, dtype=torch.float32)
+                    target = np.array(home, dtype=np.float32)
                     target[0] = home[0] + 0.2 * np.sin(t)
 
-                follower.act(target.unsqueeze(0))
+                follower.act(target)
 
                 obs = follower.observe()
-                state_np = obs["state"][0, : follower_cfg.state_dim].detach().cpu().numpy()
-                action_np = target.detach().cpu().numpy()
+                state_np = np.concatenate([obs["positions"], obs.get("velocities", np.zeros_like(obs["positions"]))])
+                action_np = np.asarray(target, dtype=np.float32)
                 images = {}
-                if "images" in obs:
-                    images["gemini2"] = obs["images"][0, 0].detach().cpu().numpy().astype(np.uint8)
+                if "rgb" in obs:
+                    images["gemini2"] = obs["rgb"].astype(np.uint8)
 
                 recorder.add_frame(state=state_np, action=action_np, images=images)
 

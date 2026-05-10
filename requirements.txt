@@ -1,42 +1,67 @@
-# Mind-reading dinner robot — Python deps.
+# Mind-reading dinner robot — Intel-Mac branch (no rfx-sdk, no torch).
 #
-# Target platform: Apple Silicon Mac, or Linux x86_64/ARM64. CPython 3.13.
-# Intel macOS is NOT supported by upstream PyTorch / rfx-sdk anymore — use a
-# different machine for end-to-end runs (see README "Platform" section).
-
-# Reflex SDK (transitively brings torch). We use rfx for the robot interface,
-# the policy/agent surface, and `rfx deploy`. Demos are recorded in our own
-# reBot-native format under `teleop/recorder.py` — NOT LeRobot.
-rfx-sdk>=0.2.0
+# Target: Apple Silicon Mac OR Intel x86_64 Mac OR Linux. CPython 3.12+.
+# This branch does NOT install rfx-sdk because rfx-sdk requires Python 3.13
+# AND PyTorch, neither of which has wheels for Intel macOS in 2026.
+#
+# What you get instead:
+#   * native Anthropic tool-use agent (lib/agent.py)
+#   * native motorbridge backend for the reBot (hardware/rebot_driver.py)
+#   * pyorbbecsdk camera adapter (built from source, instructions below)
+#   * ChArUco-based eye-to-hand calibration (calibration/calibrate_handeye.py)
+#
+# All of this is under /Users/boredfearn/mind-reading-dinner-robot — no rfx
+# import is reachable in this branch's Python path.
 
 # Core image / array stack.
 opencv-python
+opencv-contrib-python      # for cv2.aruco (calibration)
 Pillow
 numpy
 pyyaml
 requests
 
-# Robot kinematics (FK/IK against the reBot URDF).
+# LLM client used by the native agent.
+anthropic
+
+# reBot kinematics (FK/IK against the reBot URDF).
 pin
 
-# LLM client used by rfx.Agent. Pick whichever your model uses.
-anthropic           # Claude (default in app.py)
-openai              # GPT alternative
+# Serial bus for SO-101 Feetech leader.
+pyserial
+
+# Damiao motor driver (CAN over USB serial bridge).
+#
+# motorbridge ships wheels for Linux x86_64/aarch64, Apple Silicon (arm64),
+# and Windows. Intel macOS does NOT have a published wheel — you have to
+# build the Rust ABI locally:
+#
+#   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+#   git clone https://github.com/tianrking/motorbridge.git ~/code/motorbridge
+#   cd ~/code/motorbridge
+#   cargo build -p motor_abi --release
+#   cargo build -p ws_gateway --release
+#   MOTORBRIDGE_LIB=$PWD/target/release/libmotor_abi.dylib \
+#     MOTORBRIDGE_WS_GATEWAY_BIN=$PWD/target/release/ws_gateway \
+#     pip install motorbridge
+#
+# After that, just `pip install motorbridge` works in any new env.
+motorbridge
 
 # ---------------------------------------------------------------------------
-# Hardware-related deps that are NOT on PyPI — install manually if you plan
-# to drive the real arm or camera. None of these are needed for mock-mode.
+# Hardware-related deps that are NOT on PyPI — install manually.
+# None of these are needed for mock-mode.
 # ---------------------------------------------------------------------------
 #
 # pyorbbecsdk (Orbbec Gemini 2 driver):
-#   git clone https://github.com/orbbec/pyorbbecsdk.git && cd pyorbbecsdk
-#   pip install -r requirements.txt && mkdir build && cd build
-#   cmake -Dpybind11_DIR=$(pybind11-config --cmakedir) .. && make -j4
+#   git clone https://github.com/orbbec/pyorbbecsdk.git
+#   cd pyorbbecsdk
+#   pip install -r requirements.txt
+#   mkdir build && cd build
+#   cmake -Dpybind11_DIR=$(pybind11-config --cmakedir) ..
+#   make -j4
 #   make install
 #
-# motorbridge (reBot / Damiao CAN motor SDK):
-#   Install per https://motorbridge.seeedstudio.com
-#
 # reBotArm_control_py (URDF + reference Pinocchio wrapper):
-#   git clone https://github.com/vectorBH6/reBotArm_control_py.git
-#   export REBOT_URDF=<repo>/urdf/reBot-DevArm_fixend_description/urdf/reBot-DevArm_fixend.urdf
+#   git clone https://github.com/vectorBH6/reBotArm_control_py.git ~/code/reBotArm_control_py
+#   export REBOT_URDF=~/code/reBotArm_control_py/urdf/reBot-DevArm_fixend_description/urdf/reBot-DevArm_fixend.urdf

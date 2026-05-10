@@ -1,4 +1,4 @@
-"""Hardware-free smoke tests for the reBot driver (mock backend).
+"""Hardware-free smoke tests for the native reBot driver (mock backend).
 
 Run:
     python -m pytest tests/test_rebot_driver.py
@@ -6,9 +6,8 @@ or:
     python tests/test_rebot_driver.py
 
 Covers:
-  * Driver registers with rfx.drivers
-  * RealRobot resolves robot_type='rebot_b601_dm' to RebotBackend
-  * observe()/act()/reset()/disconnect() all behave per the rfx contract
+  * RebotRobot(mock=True) instantiates with no hardware
+  * observe()/act()/reset()/disconnect() behave as expected
   * Mock camera produces RGB+depth at the expected shape
   * Joint limits clip out-of-range commands instead of crashing
 """
@@ -19,35 +18,28 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import torch
 
-# Make the repo root importable when run directly.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import hardware  # noqa: E402  side-effect: registers driver
-import rfx  # noqa: E402
-
+from hardware import RebotRobot  # noqa: E402
 from lib.config import load_rebot_config  # noqa: E402
 
 
-def _new_robot():
+def _new_robot() -> RebotRobot:
     cfg = load_rebot_config()
     cfg.hardware["mock"] = True
-    return rfx.RealRobot(cfg, robot_type="rebot_b601_dm")
-
-
-def test_driver_registered() -> None:
-    assert "rebot_b601_dm" in rfx.list_drivers(), rfx.list_drivers()
+    return RebotRobot(cfg)
 
 
 def test_observe_shape() -> None:
     robot = _new_robot()
     try:
         obs = robot.reset()
-        assert "state" in obs
-        assert obs["state"].shape == (1, robot.config.max_state_dim)
-        assert "images" in obs
-        assert obs["images"].shape[-1] == 3  # H, W, 3
+        assert "positions" in obs and "velocities" in obs
+        assert obs["positions"].shape == (robot.config.action_dim,)
+        assert obs["velocities"].shape == (robot.config.action_dim,)
+        assert "rgb" in obs and obs["rgb"].shape[-1] == 3
+        assert "depth" in obs
     finally:
         robot.disconnect()
 
@@ -56,11 +48,13 @@ def test_act_moves_state() -> None:
     robot = _new_robot()
     try:
         robot.reset()
-        before = robot.observe()["state"][0, : robot.config.action_dim].clone()
-        target = torch.tensor([[0.5, -1.0, -1.0, 0.0, 0.0, 0.0, 0.5]])
+        before = robot.observe()["positions"].copy()
+        target = np.array([0.5, -1.0, -1.0, 0.0, 0.0, 0.0, 0.5], dtype=np.float32)[
+            : robot.config.action_dim
+        ]
         robot.act(target)
-        after = robot.observe()["state"][0, : robot.config.action_dim]
-        assert not torch.allclose(before, after), "act() should change observed state"
+        after = robot.observe()["positions"]
+        assert not np.allclose(before, after), "act() should change observed positions"
     finally:
         robot.disconnect()
 
@@ -70,9 +64,12 @@ def test_joint_limits_clip() -> None:
     robot = _new_robot()
     try:
         robot.reset()
-        absurd = torch.tensor([[100.0, -100.0, -100.0, 100.0, 100.0, 100.0, 10.0]])
-        robot.act(absurd)
-        state = robot.observe()["state"][0, : robot.config.action_dim].numpy()
+        absurd = np.array([100.0, -100.0, -100.0, 100.0, 100.0, 100.0, 10.0], dtype=np.float32)[
+            : robot.config.action_dim
+        ]
+        for _ in range(3):
+            robot.act(absurd)
+        state = robot.observe()["positions"]
         for q, j in zip(state, robot.config.joints[: robot.config.action_dim], strict=True):
             assert j.position_min - 1e-6 <= q <= j.position_max + 1e-6, (
                 f"{j.name}: {q} not in [{j.position_min}, {j.position_max}]"
@@ -84,14 +81,15 @@ def test_joint_limits_clip() -> None:
 def test_camera_intrinsics() -> None:
     robot = _new_robot()
     try:
-        cam = robot._backend.camera if hasattr(robot._backend, "camera") else robot._backend._inner._camera
+        cam = robot.camera
+        assert cam is not None
         intr = cam.intrinsics()
         assert intr.fx > 0 and intr.fy > 0
         assert intr.width > 0 and intr.height > 0
         rgb, depth = cam.capture()
         assert rgb.shape == (intr.height, intr.width, 3)
         assert depth.shape == (intr.height, intr.width)
-        assert depth.dtype == torch.float32
+        assert depth.dtype == np.float32
         assert (depth > 0).all(), "Mock depth should be positive everywhere"
     finally:
         robot.disconnect()
@@ -106,7 +104,7 @@ if __name__ == "__main__":
             try:
                 fn()
                 print(f"  ok   {name}")
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 failures += 1
                 print(f"  FAIL {name}: {exc!r}")
                 import traceback
@@ -114,5 +112,4 @@ if __name__ == "__main__":
     if failures:
         print(f"\n{failures} test(s) failed")
         sys.exit(1)
-    else:
-        print("\nAll mock-driver tests passed.")
+    print("\nAll mock-driver tests passed.")

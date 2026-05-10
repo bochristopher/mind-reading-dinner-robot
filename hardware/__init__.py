@@ -1,11 +1,8 @@
-"""Hardware adapters for the mind-reading-dinner-robot.
+"""Native hardware adapters for the Intel-Mac branch.
 
-Importing this package registers the `rebot_b601_dm` driver with rfx so
-`rfx.RealRobot(rebot_config)` resolves to our Motorbridge-backed driver.
+No rfx imports — works on Python 3.12 without torch / rfx-sdk.
 """
 
-from .rebot_driver import RebotBackend, register
+from .rebot_driver import MockBackend, MotorbridgeBackend, RebotRobot
 
-register()
-
-__all__ = ["RebotBackend", "register"]
+__all__ = ["RebotRobot", "MockBackend", "MotorbridgeBackend"]
